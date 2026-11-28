@@ -370,12 +370,19 @@
       const iv = setInterval(() => { k--; if (k <= 0){ clearInterval(iv); c.hidden = true; res(); } else c.textContent = k; }, 800);
     });
   }
+  function recordingMessage(message){
+    const warning = $('warn');
+    warning.textContent = message;
+    warning.hidden = !message;
+  }
   async function startRec(){
-    if (!window.MediaRecorder){ alert('Запись видео не поддерживается в этой версии iOS. Обнови iPhone до последней версии.'); return; }
+    if (!window.MediaRecorder){ recordingMessage('Этот браузер не поддерживает запись видео. Открой суфлёр в Safari.'); return; }
+    recordingMessage('Запускаю запись…');
     if (!(await ensureMic(false))){
-      $('warn').textContent = 'Микрофон не отвечает. Нажми «Назад» и снова «Открыть камеру». Если подключена петличка — проверь, что она вставлена до открытия камеры.';
-      $('warn').hidden = false; return;
+      if (stream) recordingMessage('Запись не началась: микрофон пока недоступен. Проверь «Диагностику» или открой камеру заново.');
+      return;
     }
+    recordingMessage('');
     await countdown();
     if (!stream) return;
     micLost = false;
@@ -418,6 +425,10 @@
     const button = $('recBtn');
     button.disabled = true;
     try{ await startRec(); }
+    catch(error){
+      recorder = null;
+      recordingMessage('Запись не началась. Ошибка запуска: ' + (error.name || 'неизвестная ошибка') + '.');
+    }
     finally{ button.disabled = false; }
   };
 
