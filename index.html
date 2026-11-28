@@ -262,9 +262,29 @@
     return !!(at && vt && at.readyState === 'live' && !at.muted && at.enabled && vt.readyState === 'live');
   }
   async function ensureMic(force){
-    if (!force && micOk()) return true;
+    const previous = stream;
+    if (!force && await waitForMic()) return true;
+    if (!stream || stream !== previous) return false;
     try{ await acquire(); } catch(e){ return false; }
-    return micOk();
+    return waitForMic();
+  }
+  function waitForMic(){
+    if (micOk()) return Promise.resolve(true);
+    const audio = stream?.getAudioTracks()[0], video = stream?.getVideoTracks()[0];
+    if (!audio || !video || audio.readyState !== 'live' || video.readyState !== 'live' || !audio.enabled){
+      return Promise.resolve(false);
+    }
+    return new Promise(resolve => {
+      const finish = () => {
+        clearTimeout(timeout);
+        audio.removeEventListener('unmute', finish);
+        audio.removeEventListener('ended', finish);
+        resolve(stream?.getAudioTracks()[0] === audio && micOk());
+      };
+      const timeout = setTimeout(finish, 1500);
+      audio.addEventListener('unmute', finish);
+      audio.addEventListener('ended', finish);
+    });
   }
   function stopCam(){
     if (recorder && recorder.state !== 'inactive') recorder.stop();
@@ -393,7 +413,13 @@
     pause(); clearInterval(timerIv); $('warn').hidden = true; $('timer').hidden = true;
     $('recBtn').classList.remove('on'); $('recBtn').setAttribute('aria-label', 'Запись');
   }
-  $('recBtn').onclick = () => (recorder && recorder.state === 'recording') ? stopRec() : startRec();
+  $('recBtn').onclick = async () => {
+    if (recorder?.state === 'recording'){ stopRec(); return; }
+    const button = $('recBtn');
+    button.disabled = true;
+    try{ await startRec(); }
+    finally{ button.disabled = false; }
+  };
 
   function showResult(){
     if (!chunks.length) return;
