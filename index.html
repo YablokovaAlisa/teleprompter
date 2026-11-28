@@ -55,7 +55,7 @@
   .cam{ position:fixed; inset:0; background:#000; z-index:10; overflow:hidden; touch-action:none; }
   video#live{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
   video#live.selfie{ transform:scaleX(-1); }
-  .overlay{ position:absolute; left:0; right:0; top:0; padding-top:var(--st); overflow:hidden; }
+  .overlay{ position:absolute; left:0; right:0; top:0; padding-top:var(--st); overflow:hidden; user-select:none; -webkit-user-select:none; }
   .overlay .bg{ position:absolute; inset:0; background:rgba(12,15,10,var(--op,.55)); }
   .overlay .fade{ position:absolute; left:0; right:0; bottom:0; height:30%; background:linear-gradient(rgba(12,15,10,0), rgba(12,15,10,var(--op,.55))); }
   .scroller{ position:absolute; left:0; right:0; top:0; will-change:transform; }
@@ -78,6 +78,9 @@
   .recbtn.on span{ width:28px; height:28px; border-radius:6px; }
   .spd{ min-width:54px; text-align:center; font:700 13px var(--sans); color:#fff; line-height:1.2; font-variant-numeric:tabular-nums; }
   .spd small{ display:block; font-weight:500; font-size:10px; opacity:.7; }
+  .text-toggle{ position:absolute; left:50%; bottom:calc(108px + var(--sb)); transform:translateX(-50%); z-index:3;
+    min-height:44px; padding:0 12px; border:1px solid rgba(255,255,255,.35); border-radius:99px;
+    background:rgba(0,0,0,.7); color:#fff; font:700 12px var(--sans); white-space:nowrap; }
   .res{ position:absolute; left:12px; bottom:calc(112px + var(--sb)); z-index:3; font:600 12px var(--sans); color:#fff; background:rgba(0,0,0,.45); padding:5px 9px; border-radius:99px; font-variant-numeric:tabular-nums; }
   .warn{ position:absolute; left:12px; right:12px; bottom:calc(140px + var(--sb)); z-index:4; background:#D2453A; color:#fff; font:600 14px/1.4 var(--sans); padding:10px 12px; border-radius:12px; }
   .note.bad{ color:#fff; background:#D2453A; padding:10px 12px; border-radius:12px; font-weight:600; }
@@ -132,7 +135,7 @@
   <div class="card how">
     <span class="lbl">Как пользоваться</span>
     <div><b>Красная кнопка</b> запускает запись и прокрутку текста одновременно. Нажми ещё раз, чтобы остановить.</div>
-    <div><b>Тап по тексту</b> ставит прокрутку на паузу, <b>свайп</b> по тексту отматывает назад или вперёд.</div>
+    <div><b>«Пауза текста»</b> останавливает прокрутку, а камера продолжает запись. Проведи по тексту вверх или вниз, чтобы выбрать место, затем нажми «Продолжить». Касание текста тоже ставит прокрутку на паузу или запускает её снова.</div>
     <div><b>Текст в видео не попадает</b>: записываешься только ты.</div>
     <div><b>После записи</b> нажми «Сохранить видео» и выбери «Сохранить видео» в меню айфона — ролик окажется в Фото.</div>
     <div><b>Как приложение:</b> iPhone — в Safari «Поделиться» → «На экран Домой». Android — в Chrome меню ⋮ → «Добавить на главный экран».</div>
@@ -153,6 +156,7 @@
   <div class="dpanel" id="dpanel" hidden></div>
   <div class="warn" id="warn" hidden>Видео замерло, а звук идёт. Останови запись и попробуй качество 720p.</div>
   <div class="timer" id="timer" hidden><i></i><span id="timerTxt">0:00</span></div>
+  <button class="text-toggle" id="textToggle" type="button">Продолжить</button>
   <div class="bar">
     <button class="rb" id="closeBtn" type="button" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
     <button class="rb" id="slowBtn" type="button" aria-label="Медленнее">−</button>
@@ -294,6 +298,7 @@
 
   /* ---------- прокрутка текста ---------- */
   const overlay = $('overlay'), scroller = $('scroller'), ptext = $('ptext');
+  const textToggle = $('textToggle');
   let y = 0, maxY = 0, lineY = 0, pxPerSec = 40, running = false, last = 0, raf = 0;
 
   function prepareText(){
@@ -316,25 +321,57 @@
     if (!running) return;
     const dt = last ? (t - last) / 1000 : 0; last = t;
     y = Math.min(maxY, y + pxPerSec * Math.min(dt, .1)); paint();
-    if (y >= maxY){ running = false; return; }
+    if (y >= maxY){ pause(); return; }
     raf = requestAnimationFrame(tick);
   }
-  function play(){ if (y >= maxY) y = 0; running = true; last = 0; raf = requestAnimationFrame(tick); }
-  function pause(){ running = false; cancelAnimationFrame(raf); }
+  function play(){
+    if (running) return;
+    if (y >= maxY){ y = 0; paint(); }
+    running = true;
+    textToggle.textContent = 'Пауза текста';
+    last = 0;
+    raf = requestAnimationFrame(tick);
+  }
+  function pause(){
+    running = false;
+    textToggle.textContent = 'Продолжить';
+    cancelAnimationFrame(raf);
+  }
+  function toggleText(){ if (running) pause(); else play(); }
+  textToggle.onclick = toggleText;
   const nudge = d => { st.wpm = Math.min(240, Math.max(60, st.wpm + d)); store.set('wpm', st.wpm);
     pxPerSec = maxY / (Math.max(1, words(ptext.textContent)) / st.wpm * 60); sync(); };
   $('slowBtn').onclick = () => nudge(-10);
   $('fastBtn').onclick = () => nudge(10);
 
   let drag = null;
-  overlay.addEventListener('pointerdown', e => { drag = { sy: e.clientY, y0: y, moved: false }; });
-  overlay.addEventListener('pointermove', e => {
-    if (!drag) return; const d = e.clientY - drag.sy;
-    if (Math.abs(d) > 8){ drag.moved = true; if (running) pause(); }
-    if (drag.moved){ y = Math.min(maxY, Math.max(0, drag.y0 - d)); paint(); }
+  overlay.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0 || drag) return;
+    overlay.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, startY: e.clientY, offset: y, moved: false };
   });
-  overlay.addEventListener('pointerup', () => { if (drag && !drag.moved) (running ? pause() : play()); drag = null; });
-  overlay.addEventListener('pointercancel', () => { drag = null; });
+  function moveText(e){
+    if (drag?.id !== e.pointerId) return;
+    const distance = e.clientY - drag.startY;
+    if (!drag.moved && Math.abs(distance) > 8){
+      drag.moved = true;
+      pause();
+    }
+    if (drag.moved){
+      y = Math.min(maxY, Math.max(0, drag.offset - distance));
+      paint();
+    }
+  }
+  overlay.addEventListener('pointermove', moveText);
+  overlay.addEventListener('pointerup', e => {
+    if (drag?.id !== e.pointerId) return;
+    moveText(e);
+    if (!drag.moved) toggleText();
+    drag = null;
+  });
+  function cancelDrag(e){ if (drag?.id === e.pointerId) drag = null; }
+  overlay.addEventListener('pointercancel', cancelDrag);
+  overlay.addEventListener('lostpointercapture', cancelDrag);
 
   /* ---------- запись ---------- */
   let sizes = [], frozen = false, recDur = 0, micLost = false;
