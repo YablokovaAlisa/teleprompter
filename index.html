@@ -278,21 +278,21 @@
     try{ return await Promise.race([capture, deadline]); }
     finally{ clearTimeout(timeout); }
   }
-  // Микрофон жив? (айфон отключает его, например, после воспроизведения видео со звуком)
+  // Временно заглушённая дорожка остаётся активной и может ожить во время записи.
   function micOk(){
     const at = stream?.getAudioTracks()[0], vt = stream?.getVideoTracks()[0];
-    return !!(at && vt && at.readyState === 'live' && !at.muted && at.enabled && vt.readyState === 'live');
+    return !!(at && vt && at.readyState === 'live' && at.enabled && vt.readyState === 'live');
   }
   async function ensureMic(force){
     const previous = stream;
-    if (!force && await waitForMic()) return true;
+    if (!force && micOk()) return true;
     if (!stream || stream !== previous) return false;
     if (previous.getVideoTracks()[0]?.readyState === 'live'){
       await recoverAudio(previous);
     } else {
       await acquire(true);
     }
-    return waitForMic();
+    return micOk();
   }
   async function recoverAudio(previous){
     const id = ++captureId;
@@ -311,24 +311,6 @@
       track.stop();
     }
     previous.addTrack(audio);
-  }
-  function waitForMic(){
-    if (micOk()) return Promise.resolve(true);
-    const audio = stream?.getAudioTracks()[0], video = stream?.getVideoTracks()[0];
-    if (!audio || !video || audio.readyState !== 'live' || video.readyState !== 'live' || !audio.enabled){
-      return Promise.resolve(false);
-    }
-    return new Promise(resolve => {
-      const finish = () => {
-        clearTimeout(timeout);
-        audio.removeEventListener('unmute', finish);
-        audio.removeEventListener('ended', finish);
-        resolve(stream?.getAudioTracks()[0] === audio && micOk());
-      };
-      const timeout = setTimeout(finish, 1500);
-      audio.addEventListener('unmute', finish);
-      audio.addEventListener('ended', finish);
-    });
   }
   function stopCam(){
     captureId++;
@@ -460,6 +442,7 @@
     y = 0; paint(); play();
   }
   function stopRec(){
+    if (stream?.getAudioTracks()[0]?.muted) micLost = true;
     recDur = (Date.now() - recStart) / 1000;
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     pause(); clearInterval(timerIv); $('warn').hidden = true; $('timer').hidden = true;
