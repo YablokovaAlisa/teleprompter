@@ -287,8 +287,30 @@
     const previous = stream;
     if (!force && await waitForMic()) return true;
     if (!stream || stream !== previous) return false;
-    await acquire(true);
+    if (previous.getVideoTracks()[0]?.readyState === 'live'){
+      await recoverAudio(previous);
+    } else {
+      await acquire(true);
+    }
     return waitForMic();
+  }
+  async function recoverAudio(previous){
+    const id = ++captureId;
+    const source = await captureWithTimeout(navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+      video: false
+    }));
+    if (id !== captureId || stream !== previous){
+      source.getTracks().forEach(track => track.stop());
+      throw new DOMException('Запрос микрофона отменён', 'AbortError');
+    }
+    const audio = source.getAudioTracks()[0];
+    if (!audio) return;
+    for (const track of previous.getAudioTracks()){
+      previous.removeTrack(track);
+      track.stop();
+    }
+    previous.addTrack(audio);
   }
   function waitForMic(){
     if (micOk()) return Promise.resolve(true);
