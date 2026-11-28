@@ -221,7 +221,7 @@
   sync();
 
   /* ---------- камера ---------- */
-  let stream = null, wake = null;
+  let stream = null, wake = null, captureId = 0;
   const live = $('live');
   function showErr(msg){ const e = $('err'); e.textContent = msg; e.hidden = !msg; }
 
@@ -247,14 +247,36 @@
     try{ wake = await navigator.wakeLock?.request('screen'); } catch(e){}
   }
   // Получить камеру и микрофон заново (старые дорожки останавливаем)
-  async function acquire(){
+  async function acquire(retry = false){
+    const id = ++captureId;
     stream?.getTracks().forEach(t => t.stop());
-    stream = await navigator.mediaDevices.getUserMedia({
+    const request = navigator.mediaDevices.getUserMedia({
       video: { facingMode: st.cam, width: { ideal: Math.round(st.q * 16 / 9) }, height: { ideal: st.q }, frameRate: { ideal: 30, max: 30 } },
       audio: { echoCancellation: true, noiseSuppression: true }
     });
+    const source = await (retry ? captureWithTimeout(request) : request);
+    if (id !== captureId){
+      source.getTracks().forEach(track => track.stop());
+      throw new DOMException('Запрос камеры отменён', 'AbortError');
+    }
+    stream = source;
     live.srcObject = stream;
-    try{ await live.play(); } catch(e){}
+    live.play().catch(() => {});
+  }
+  async function captureWithTimeout(request){
+    let timeout, expired = false;
+    const deadline = new Promise((_, reject) => {
+      timeout = setTimeout(() => {
+        expired = true;
+        reject(new DOMException('Камера или микрофон не ответили вовремя', 'TimeoutError'));
+      }, 6000);
+    });
+    const capture = request.then(source => {
+      if (expired) source.getTracks().forEach(track => track.stop());
+      return source;
+    });
+    try{ return await Promise.race([capture, deadline]); }
+    finally{ clearTimeout(timeout); }
   }
   // Микрофон жив? (айфон отключает его, например, после воспроизведения видео со звуком)
   function micOk(){
@@ -265,7 +287,7 @@
     const previous = stream;
     if (!force && await waitForMic()) return true;
     if (!stream || stream !== previous) return false;
-    try{ await acquire(); } catch(e){ return false; }
+    await acquire(true);
     return waitForMic();
   }
   function waitForMic(){
@@ -287,6 +309,7 @@
     });
   }
   function stopCam(){
+    captureId++;
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     pause(); stream?.getTracks().forEach(t => t.stop()); stream = null;
     $('cam').hidden = true; $('setup').hidden = false;
@@ -427,7 +450,9 @@
     try{ await startRec(); }
     catch(error){
       recorder = null;
-      recordingMessage('Запись не началась. Ошибка запуска: ' + (error.name || 'неизвестная ошибка') + '.');
+      recordingMessage(error.name === 'TimeoutError'
+        ? 'Запись не началась: iPhone не ответил на запрос камеры и микрофона. Закрой экран камеры и открой его снова.'
+        : 'Запись не началась. Ошибка запуска: ' + (error.name || 'неизвестная ошибка') + '.');
     }
     finally{ button.disabled = false; }
   };
@@ -465,7 +490,11 @@
     $('saveNote').textContent = 'Видео сохранено в «Файлы» → «Загрузки». Оттуда его можно переслать в Фото.';
   };
   const closeResult = () => { $('result').hidden = true; const v = $('outVideo'); v.pause(); URL.revokeObjectURL(v.src); v.removeAttribute('src'); };
-  $('retakeBtn').onclick = async () => { closeResult(); y = 0; paint(); $('warn').hidden = true; await ensureMic(true); };
+  $('retakeBtn').onclick = async () => {
+    closeResult(); y = 0; paint(); $('warn').hidden = true;
+    try{ await ensureMic(true); }
+    catch(error){ if (error.name !== 'AbortError') recordingMessage('Камера или микрофон недоступны. Открой камеру заново.'); }
+  };
   $('doneBtn').onclick = () => { closeResult(); stopCam(); };
 
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && recorder?.state === 'recording') stopRec(); });
