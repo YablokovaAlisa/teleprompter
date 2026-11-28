@@ -323,7 +323,7 @@
   let sizes = [], frozen = false, recDur = 0;
   let recorder = null, chunks = [], recStart = 0, timerIv = 0, outBlob = null, outType = 'video/mp4';
   function pickType(){
-    const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+    const types = ['video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
     return types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported?.(t)) || '';
   }
   function countdown(){
